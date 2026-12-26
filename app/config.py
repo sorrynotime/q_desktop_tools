@@ -13,11 +13,16 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 from pathlib import Path
 
 import yaml
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+if getattr(sys, "frozen", False):
+    # 打包成 exe 后：config.yaml / state.json 放在 exe 所在目录（而不是临时解包目录）
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
 
 DEFAULT_WINDOW = {
     "opacity": 0.45,

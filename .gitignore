@@ -4,3 +4,8 @@ __pycache__/
 # 运行期状态（窗口位置、是否打开等）与自动备份，不进版本库
 state.json
 config.backup.yaml
+ghost.log
+# 打包产物
+build/
+dist/
+*.spec
