@@ -20,7 +20,8 @@ import yaml
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 DEFAULT_WINDOW = {
-    "opacity": 0.78,
+    "opacity": 0.45,
+    "bg": "#5a6178",
     "edge_snap": True,
     "title": "桌面工具",
 }
@@ -46,7 +47,8 @@ HEADER = """# 桌面工具 · 面板配置
 # secondary 是副窗口：panels 与主窗口 panels 结构相同（板块可嵌套小板块，可设行列/高度），
 #   两个窗口之间可以把整个板块或图标互相拖动；副窗口没板块时可把图标/桌面快捷方式直接拖进去（自动建「常用」板块）
 #   follow_main: true 表示副窗口跟随主窗口显隐（主窗口显示/隐藏时副窗口一起）
-# window.opacity 越小越透明（0.2–1.0）
+# window.opacity 越小越透明（0.2–1.0，默认 0.45，接近透明但不全透）
+# window.bg 窗口底色 #RRGGBB（默认 #5a6178，偏淡的灰蓝）
 # 图标可在界面里直接拖动：跨板块/跨窗口移动、板块内排序；拖到顶栏红色回收站即删除。
 # 从桌面拖入 .lnk 快捷方式时会自动解析成程序本体的路径（连同启动参数），之后删掉桌面快捷方式也不受影响。
 """
@@ -183,6 +185,8 @@ def normalize_config(cfg) -> dict:
         win["opacity"] = max(0.2, min(1.0, float(win_in.get("opacity", win["opacity"]))))
     except (TypeError, ValueError):
         pass
+    bg = str(win_in.get("bg") or win["bg"])
+    win["bg"] = bg if _HEX.match(bg) else win["bg"]
     if "edge_snap" in win_in:
         win["edge_snap"] = bool(win_in["edge_snap"])
     if win_in.get("title"):

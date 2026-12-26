@@ -48,9 +48,6 @@ from .panel import GROUP_MIME, ITEM_MIME, Panel, drag_bus, item_from_path
 PALETTE = ["#3b82f6", "#10b981", "#f59e0b", "#a78bfa", "#ec4899", "#06b6d4", "#ef4444", "#84cc16"]
 ROOTS = ("main", "secondary")
 
-# 窗口底色（偏淡的深灰蓝），透明度由 window.opacity 控制
-BG_R, BG_G, BG_B = 36, 40, 54
-
 QSS = """
 QLabel#winTitle { color: #b6bdcc; font-size: 9pt; font-weight: 600; background: transparent; }
 QToolButton#barButton { border: none; border-radius: 6px; color: #a3abbc; padding: 1px 7px;
@@ -168,9 +165,11 @@ class FloatingBase(QWidget):
         self.setAcceptDrops(True)
 
         self._drag_offset: QPoint | None = None
-        self._opacity = 0.78
+        self._opacity = 0.45
+        self._bg = QColor("#5a6178")
         self._edge_snap = True
         self._first_shown = False
+        self._sibling_window: FloatingBase | None = None
         self.corner: QWidget | None = None
 
     def _make_corner(self) -> QWidget:
@@ -224,13 +223,28 @@ class FloatingBase(QWidget):
         if (x, y) != (g.x(), g.y()):
             self.move(x, y)
 
+    def _sibling_hwnd(self) -> int:
+        w = self._sibling_window
+        if w is None or not w.isVisible():
+            return 0
+        try:
+            return int(w.winId())
+        except Exception:
+            return 0
+
     def _send_to_bottom(self) -> None:
+        """主/副窗口同级：都压在普通窗口之下；彼此之间被激活的那个在上面，不再被对方盖住。"""
         if sys.platform != "win32":
             return
         try:
+            u = ctypes.windll.user32
+            flags = 0x0001 | 0x0002 | 0x0010  # SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
             hwnd = int(self.winId())
-            # HWND_BOTTOM=1, SWP_NOSIZE|SWP_NOMOVE|SWP_NOACTIVATE
-            ctypes.windll.user32.SetWindowPos(hwnd, 1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)
+            u.SetWindowPos(hwnd, 1, 0, 0, 0, 0, flags)  # HWND_BOTTOM：压到普通窗口之下
+            other = self._sibling_hwnd()
+            if other:
+                # 把兄弟窗口紧贴到自己下面 → 自己仍在兄弟之上、所有普通窗口之下
+                u.SetWindowPos(other, hwnd, 0, 0, 0, 0, flags)
         except Exception:
             pass
 
@@ -260,7 +274,9 @@ class FloatingBase(QWidget):
         rect = self.rect().adjusted(0, 0, -1, -1)
         alpha = int(max(0.2, min(1.0, self._opacity)) * 255)
         p.setPen(QPen(QColor(255, 255, 255, 34), 1))
-        p.setBrush(QColor(BG_R, BG_G, BG_B, alpha))
+        brush = QColor(self._bg)
+        brush.setAlpha(alpha)
+        p.setBrush(brush)
         p.drawRoundedRect(rect, 14, 14)
 
     def mousePressEvent(self, event) -> None:
@@ -326,6 +342,7 @@ class FloatingWindow(FloatingBase):
         self._restore_position()
 
         self.sub = SecondaryWindow(self)
+        self._sibling_window = self.sub
         self._sub_closed = not bool(self._state.get("sub_open", False))
         if not self._sub_closed:
             self.sub.show()
@@ -349,7 +366,9 @@ class FloatingWindow(FloatingBase):
 
     def _apply_window_cfg(self) -> None:
         win = self.cfg["window"]
-        self._opacity = float(win.get("opacity", 0.78))
+        self._opacity = float(win.get("opacity", 0.45))
+        bg = QColor(str(win.get("bg") or "#5a6178"))
+        self._bg = bg if bg.isValid() else QColor("#5a6178")
         self._edge_snap = bool(win.get("edge_snap", True))
         title = str(win.get("title") or "桌面工具")
         self.title_label.setText(f"◈ {title}")
@@ -1024,6 +1043,14 @@ class FloatingWindow(FloatingBase):
         except Exception as e:
             QMessageBox.warning(self, "设置开机自启失败", str(e))
 
+    def _set_opacity(self, value: float) -> None:
+        """右上角菜单里调窗口透明度：即时生效并写入 config.yaml。"""
+        self.cfg.setdefault("window", {})["opacity"] = max(0.2, min(1.0, float(value)))
+        save_config(self.cfg)
+        self._apply_window_cfg()
+        if self.sub is not None:
+            self.sub._apply_cfg()
+
     # ---------- 事件 ----------
 
     def _build_context_menu(self, in_corner: bool) -> QMenu:
@@ -1041,6 +1068,13 @@ class FloatingWindow(FloatingBase):
             act.setCheckable(True)
             act.setChecked(autostart.is_enabled())
             act.toggled.connect(self._set_autostart)
+            sub_op = menu.addMenu("窗口透明度")
+            cur_op = float(self.cfg["window"].get("opacity", 0.45))
+            for pct in (30, 45, 60, 75, 90):
+                a = sub_op.addAction(f"{pct}%")
+                a.setCheckable(True)
+                a.setChecked(abs(cur_op * 100 - pct) < 2)
+                a.triggered.connect(lambda _=False, v=pct / 100.0: self._set_opacity(v))
             menu.addSeparator()
             menu.addAction("清空所有图标…").triggered.connect(self._on_clear_all)
             menu.addSeparator()
@@ -1114,6 +1148,7 @@ class SecondaryWindow(FloatingBase):
     def __init__(self, main: FloatingWindow):
         super().__init__("副窗口")
         self.main = main
+        self._sibling_window = main
         self._build_ui()
         self._apply_cfg()
         self._populate()
@@ -1147,7 +1182,9 @@ class SecondaryWindow(FloatingBase):
         self.title_label.setText(f"◈ {title}")
         self.setWindowTitle(title)
         win = self.main.cfg.get("window") or {}
-        self._opacity = float(win.get("opacity", 0.78))
+        self._opacity = float(win.get("opacity", 0.45))
+        bg = QColor(str(win.get("bg") or "#5a6178"))
+        self._bg = bg if bg.isValid() else QColor("#5a6178")
         self._edge_snap = bool(win.get("edge_snap", True))
         self.update()
 
