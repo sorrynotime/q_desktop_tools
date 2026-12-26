@@ -358,6 +358,8 @@ class FloatingWindow(FloatingBase):
         # 自动刷新：每秒看一次 config.yaml 是否被外部改动
         self._cfg_sig = self._config_sig()
         self._bad_sig = None
+        self._healing = False
+        self._last_heal = 0.0
         self._watch_timer = QTimer(self)
         self._watch_timer.setInterval(1000)
         self._watch_timer.timeout.connect(self._check_config_changed)
@@ -584,11 +586,82 @@ class FloatingWindow(FloatingBase):
             return 0
 
     def _housekeep(self) -> int:
-        """每秒巡检：清掉主/副窗口内容区里的残留空壳控件。"""
+        """每秒巡检：清掉布局外的残留控件，并审计布局里有没有空壳板块 / 数量不符。"""
         n = self._sweep_stray(self.content, self.content_layout)
         if self.sub is not None:
             n += self._sweep_stray(self.sub.content, self.sub.content_layout)
+        self._audit_layout()
         return n
+
+    def _audit_layout(self) -> None:
+        """布局审计：发现空壳板块、布局里的多余控件或板块数量与配置不符 → 记 ghost.log 并自动重建界面。"""
+        if getattr(self, "_healing", False):
+            return
+        problems: list[str] = []
+
+        def inspect(root: str, layout, expected):
+            ws = [layout.itemAt(i).widget() for i in range(layout.count())]
+            ws = [w for w in ws if w is not None]
+            panels = [w for w in ws if isinstance(w, Panel)]
+            if expected is not None and len(panels) != expected:
+                problems.append("%s panels_in_layout=%d expected=%d" % (root, len(panels), expected))
+            for w in ws:
+                if isinstance(w, Panel):
+                    continue
+                if isinstance(w, QLabel) and w.objectName() == "placeholder":
+                    continue
+                text = ""
+                if isinstance(w, QLabel):
+                    text = str(w.text())[:40]
+                problems.append(
+                    "%s ODD_WIDGET %s obj=%s geom=%s text=%s"
+                    % (root, type(w).__name__, w.objectName(), w.geometry().getRect(), text)
+                )
+            for w in panels:
+                kids = [c for c in w.children() if isinstance(c, QWidget) and not c.isHidden()]
+                if not kids:
+                    cfg = getattr(w, "cfg", None) or {}
+                    problems.append(
+                        "%s EMPTY_SHELL cfg=%s obj=%s geom=%s"
+                        % (root, cfg.get("name", "?"), w.objectName(), w.geometry().getRect())
+                    )
+            return [str((getattr(w, "cfg", None) or {}).get("name", "?")) for w in panels]
+
+        q = self.search.text().strip().lower()
+        main_names = inspect("main", self.content_layout, None if q else len(self._root_list("main")))
+        sub_names = None
+        if self.sub is not None:
+            sub_names = inspect("secondary", self.sub.content_layout, len(self._root_list("secondary")))
+        if not problems:
+            return
+        try:
+            with open(config_path().parent / "ghost.log", "a", encoding="utf-8") as fh:
+                fh.write(
+                    "%s AUDIT %s | main_layout=%s sub_layout=%s\n"
+                    % (time.strftime("%H:%M:%S"), "; ".join(problems), main_names, sub_names)
+                )
+        except Exception:
+            pass
+        now = time.time()
+        if now - getattr(self, "_last_heal", 0.0) < 2.0:
+            return
+        if (
+            drag_bus.busy > 0
+            or self._drag_offset is not None
+            or QApplication.mouseButtons() != Qt.MouseButton.NoButton
+            or QApplication.activePopupWidget() is not None
+            or QApplication.activeModalWidget() is not None
+        ):
+            return  # 操作中先不重建
+        self._last_heal = now
+        self._healing = True
+        try:
+            self._populate()
+            self._reflow()
+            if self.sub is not None:
+                self.sub.refresh()
+        finally:
+            self._healing = False
 
     def _populate(self) -> None:
         self._clear_layout(self.content_layout)

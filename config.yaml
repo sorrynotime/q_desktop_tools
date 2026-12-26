@@ -185,13 +185,13 @@ panels:
   items:
   - name: ag3335
     path: E:\Code\ag3335
+  - name: newSonar
+    path: E:\Code\newSonar
   - name: zzarc_qqgc
     path: E:\Code\zzarc_qqgc
   - name: ag3335debugtools
     path: E:\Code\ag3335debugtools
   - name: q_check_sys
     path: E:\Code\q_check_sys
-  - name: newSonar
-    path: E:\Code\newSonar
   - name: buildetx
     path: E:\tool\buildetx
