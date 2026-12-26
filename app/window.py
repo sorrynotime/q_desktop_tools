@@ -43,7 +43,7 @@ from .config import (
 )
 from .icons import app_icon
 from .launcher import launch, reveal_in_explorer
-from .panel import GROUP_MIME, ITEM_MIME, Panel, drag_bus, item_from_path
+from .panel import GROUP_MIME, ITEM_MIME, Panel, clear_selection, drag_bus, item_from_path
 
 PALETTE = ["#3b82f6", "#10b981", "#f59e0b", "#a78bfa", "#ec4899", "#06b6d4", "#ef4444", "#84cc16"]
 ROOTS = ("main", "secondary")
@@ -72,6 +72,8 @@ QFrame#panel[dragOver="true"], QFrame#subpanel[dragOver="true"], QFrame#subpanel
     background: rgba(96, 165, 250, 0.16); border: 1px dashed rgba(96, 165, 250, 0.9); }
 QFrame#item { background: transparent; border: 1px solid transparent; border-radius: 8px; }
 QFrame#item:hover { background: rgba(255, 255, 255, 0.10); }
+QFrame#item[selected="true"] { background: rgba(59, 130, 246, 0.38);
+    border: 1px solid rgba(147, 197, 253, 0.85); }
 QLabel#itemName { color: #dde1e9; font-size: 8pt; background: transparent; }
 QLabel#panelTitle { font-size: 10pt; font-weight: 700; background: transparent; }
 QLabel#subTitle { font-size: 8.5pt; font-weight: 700; background: transparent; }
@@ -281,6 +283,7 @@ class FloatingBase(QWidget):
 
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
+            clear_selection()
             self._drag_offset = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
             event.accept()
             return
@@ -535,6 +538,7 @@ class FloatingWindow(FloatingBase):
 
     def _populate(self) -> None:
         self._clear_layout(self.content_layout)
+        clear_selection()
         q = self.search.text().strip().lower()
         panels = self._root_list("main")
         shown = 0
@@ -1235,6 +1239,7 @@ class SecondaryWindow(FloatingBase):
 
     def _populate(self) -> None:
         self.main._clear_layout(self.content_layout)
+        clear_selection()
         panels = self.main._root_list("secondary")
         if not panels:
             lbl = QLabel("空 · 把图标或主窗口的板块拖到这里", self.content)

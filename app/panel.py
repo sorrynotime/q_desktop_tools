@@ -85,6 +85,44 @@ def _count_subtree(cfg: dict) -> tuple[int, int]:
     return items, subs
 
 
+_selected_item: "IconItem | None" = None
+
+
+def _repolish(w: "IconItem") -> None:
+    try:
+        w.style().unpolish(w)
+        w.style().polish(w)
+        w.update()
+    except RuntimeError:
+        pass
+
+
+def select_item(w: "IconItem") -> None:
+    """单选：选中一个图标（图标 + 下方名字一起蓝底高亮，和真桌面一样）。"""
+    global _selected_item
+    if _selected_item is w:
+        return
+    clear_selection()
+    _selected_item = w
+    try:
+        w.setProperty("selected", True)
+        _repolish(w)
+    except RuntimeError:
+        _selected_item = None
+
+
+def clear_selection() -> None:
+    global _selected_item
+    w = _selected_item
+    _selected_item = None
+    if w is not None:
+        try:
+            w.setProperty("selected", False)
+            _repolish(w)
+        except RuntimeError:
+            pass
+
+
 class IconItem(QFrame):
     activated = pyqtSignal(dict)
     action_requested = pyqtSignal(str, dict)  # 右键菜单动作：rename / args / admin / reveal / delete
@@ -132,6 +170,7 @@ class IconItem(QFrame):
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
             self._press_pos = event.globalPosition().toPoint()
+            select_item(self)  # 单击先选中
             event.accept()
             return
         super().mousePressEvent(event)
@@ -146,13 +185,19 @@ class IconItem(QFrame):
 
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
-            was_click = self._press_pos is not None and self.rect().contains(event.position().toPoint())
             self._press_pos = None
-            if was_click:
-                self.activated.emit(self.item)
-                event.accept()
-                return
+            event.accept()
+            return
         super().mouseReleaseEvent(event)
+
+    def mouseDoubleClickEvent(self, event):
+        # 和真桌面一样：双击才打开
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._press_pos = None
+            self.activated.emit(self.item)
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
 
     # ---- 右键菜单 ----
 
@@ -448,6 +493,7 @@ class Panel(QFrame):
 
     def mousePressEvent(self, event):
         if self._drag_ready and event.button() == Qt.MouseButton.LeftButton:
+            clear_selection()
             self._press = event.globalPosition().toPoint()
             event.accept()
             return
