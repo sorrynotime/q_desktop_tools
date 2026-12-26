@@ -17,7 +17,7 @@
 # 图标可在界面里直接拖动：跨板块/跨窗口移动、板块内排序；拖到顶栏红色回收站即删除。
 # 从桌面拖入 .lnk 快捷方式时会自动解析成程序本体的路径（连同启动参数），之后删掉桌面快捷方式也不受影响。
 window:
-  opacity: 0.45
+  opacity: 0.3
   bg: '#5a6178'
   edge_snap: true
   title: 桌面工具
@@ -41,6 +41,8 @@ secondary:
       path: D:\Programs\KiCad\10.0\bin\kicad.exe
     - name: Graph
       path: D:\Program Files (x86)\Graph\Graph.exe
+    - name: OpenRadioBuilder
+      path: E:\Code\buildetx-s\dist\OpenRadioBuilder.exe
   - name: 新板块
     color: '#ec4899'
     icon: 📁
@@ -69,11 +71,6 @@ secondary:
       path: D:\Program Files\RabbitPro\RabbitPro.exe
     - name: Notepad++
       path: D:\Program Files\Notepad++\notepad++.exe
-  - name: 未分类
-    color: '#a78bfa'
-    icon: 📦
-    columns: 3
-    items: []
 panels:
 - name: IDE
   color: '#3b82f6'
@@ -161,15 +158,6 @@ panels:
       path: D:\Program Files\SEGGER\JLink\JLinkRTTViewer.exe
     - name: sctool_gui
       path: E:\Code\ag3335\tmp\wifi1612\SCM_Flash_Tool_v2.0.2\Windows\GUI\sctool_gui.exe
-- name: 项目文件夹
-  color: '#a78bfa'
-  icon: 📦
-  columns: 6
-  items:
-  - name: ag3335
-    path: E:\Code\ag3335
-  - name: buildetx
-    path: E:\tool\buildetx
 - name: 新板块
   color: '#10b981'
   icon: 📁
@@ -189,3 +177,14 @@ panels:
     path: D:\HK\HK_PIN_MAP\hkPinMap.exe
   - name: WDS3
     path: C:\Program Files (x86)\SiliconLabs\WDS3\NewWDS.exe
+- name: 项目文件夹
+  color: '#a78bfa'
+  icon: 📦
+  columns: 6
+  items:
+  - name: ag3335
+    path: E:\Code\ag3335
+  - name: newSonar
+    path: E:\Code\newSonar
+  - name: buildetx
+    path: E:\tool\buildetx

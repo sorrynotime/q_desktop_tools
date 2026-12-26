@@ -351,6 +351,13 @@ class FloatingWindow(FloatingBase):
         drag_bus.item_drag_started.connect(self._on_item_drag_started)
         drag_bus.item_drag_finished.connect(self._on_item_drag_finished)
 
+        # 自动刷新：每秒看一次 config.yaml 是否被外部改动
+        self._cfg_sig = self._config_sig()
+        self._watch_timer = QTimer(self)
+        self._watch_timer.setInterval(1000)
+        self._watch_timer.timeout.connect(self._check_config_changed)
+        self._watch_timer.start()
+
         app = QApplication.instance()
         if app is not None:
             app.aboutToQuit.connect(self._save_state)
@@ -377,9 +384,46 @@ class FloatingWindow(FloatingBase):
             self.tray.setToolTip(title)
         self.update()
 
+    @staticmethod
+    def _config_sig():
+        """config.yaml 的签名（修改时间 + 大小），用来发现外部改动。"""
+        try:
+            st = config_path().stat()
+            return (st.st_mtime_ns, st.st_size)
+        except OSError:
+            return None
+
+    def _save_cfg(self) -> None:
+        """程序自己保存配置并记下签名，避免自动刷新把自己的写入当成外部改动再重载一次。"""
+        save_config(self.cfg)
+        self._cfg_sig = self._config_sig()
+
+    def _check_config_changed(self) -> None:
+        """自动刷新：config.yaml 被外部改动后约 1 秒自动重载，拖动 / 菜单 / 对话框打开时推迟。"""
+        sig = self._config_sig()
+        if sig is None or sig == self._cfg_sig:
+            return
+        if drag_bus.busy > 0 or self._drag_offset is not None or QApplication.mouseButtons() != Qt.MouseButton.NoButton:
+            return  # 正在拖动窗口 / 图标 / 板块，等松手再刷
+        if QApplication.activePopupWidget() is not None or QApplication.activeModalWidget() is not None:
+            return  # 菜单或对话框开着，等关掉再刷
+        try:
+            new_cfg = load_config()
+        except ConfigError:
+            return  # 文件可能正写到一半或语法写错：保持现状，下个周期再试
+        self.cfg = new_cfg
+        self._load_error = None
+        self._cfg_sig = self._config_sig()
+        self._apply_window_cfg()
+        self._populate()
+        self._reflow()
+        if self.sub is not None:
+            self.sub.refresh()
+        self._save_state()
+
     def _after_change(self) -> None:
         """界面里改动了板块 / 条目：写回 config.yaml，同时刷新主窗口和副窗口。"""
-        save_config(self.cfg)
+        self._save_cfg()
         self._populate()
         self._reflow()
         self._save_state()
@@ -397,6 +441,7 @@ class FloatingWindow(FloatingBase):
         try:
             self.cfg = load_config()
             self._load_error = None
+            self._cfg_sig = self._config_sig()
         except ConfigError as e:
             QMessageBox.warning(self, "配置有误", f"{e}\n\n已保留当前界面，请修正 config.yaml 后重试。")
             return
@@ -1046,7 +1091,7 @@ class FloatingWindow(FloatingBase):
     def _set_opacity(self, value: float) -> None:
         """右上角菜单里调窗口透明度：即时生效并写入 config.yaml。"""
         self.cfg.setdefault("window", {})["opacity"] = max(0.2, min(1.0, float(value)))
-        save_config(self.cfg)
+        self._save_cfg()
         self._apply_window_cfg()
         if self.sub is not None:
             self.sub._apply_cfg()
@@ -1247,7 +1292,7 @@ class SecondaryWindow(FloatingBase):
 
     def _toggle_follow(self, on: bool) -> None:
         self.main.cfg.setdefault("secondary", {})["follow_main"] = bool(on)
-        save_config(self.main.cfg)
+        self.main._save_cfg()
 
     def _restore_position(self) -> None:
         self.adjustSize()

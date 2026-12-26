@@ -44,10 +44,11 @@ SCROLLBAR_RESERVE = 10
 
 
 class _DragBus(QObject):
-    """图标拖拽开始 / 结束信号：主窗口据此在拖动时显示回收站。"""
+    """拖拽状态总线：图标拖拽开始 / 结束（控制回收站显隐），busy 记录当前是否有任何拖拽进行中。"""
 
     item_drag_started = pyqtSignal()
     item_drag_finished = pyqtSignal()
+    busy = 0
 
 
 drag_bus = _DragBus()
@@ -203,11 +204,13 @@ class IconItem(QFrame):
         if not pm.isNull():
             drag.setPixmap(pm)
             drag.setHotSpot(QPoint(20, 20))
+        drag_bus.busy += 1
         drag_bus.item_drag_started.emit()
         try:
             drag.exec(Qt.DropAction.MoveAction)
         finally:
             drag_bus.item_drag_finished.emit()
+            drag_bus.busy -= 1
         self._press_pos = None
 
 
@@ -252,7 +255,11 @@ class HeaderBar(QWidget):
         if not pm.isNull():
             drag.setPixmap(pm)
             drag.setHotSpot(QPoint(pm.width() // 2, 10))
-        drag.exec(Qt.DropAction.MoveAction)
+        drag_bus.busy += 1
+        try:
+            drag.exec(Qt.DropAction.MoveAction)
+        finally:
+            drag_bus.busy -= 1
         self._press = None
 
 
@@ -471,7 +478,11 @@ class Panel(QFrame):
         if not pm.isNull():
             drag.setPixmap(pm)
             drag.setHotSpot(QPoint(min(40, pm.width() // 2), 12))
-        drag.exec(Qt.DropAction.MoveAction)
+        drag_bus.busy += 1
+        try:
+            drag.exec(Qt.DropAction.MoveAction)
+        finally:
+            drag_bus.busy -= 1
         self._press = None
 
     # ---------- 右键菜单 ----------
