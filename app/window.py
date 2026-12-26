@@ -356,6 +356,7 @@ class FloatingWindow(FloatingBase):
 
         # 自动刷新：每秒看一次 config.yaml 是否被外部改动
         self._cfg_sig = self._config_sig()
+        self._bad_sig = None
         self._watch_timer = QTimer(self)
         self._watch_timer.setInterval(1000)
         self._watch_timer.timeout.connect(self._check_config_changed)
@@ -401,6 +402,14 @@ class FloatingWindow(FloatingBase):
         save_config(self.cfg)
         self._cfg_sig = self._config_sig()
 
+    def _notify(self, text: str) -> None:
+        """托盘气泡提示（自动刷新反馈）。"""
+        if self.tray is not None:
+            try:
+                self.tray.showMessage("桌面工具", text, app_icon(), 1600)
+            except Exception:
+                pass
+
     def _check_config_changed(self) -> None:
         """自动刷新：config.yaml 被外部改动后约 1 秒自动重载，拖动 / 菜单 / 对话框打开时推迟。"""
         sig = self._config_sig()
@@ -412,8 +421,13 @@ class FloatingWindow(FloatingBase):
             return  # 菜单或对话框开着，等关掉再刷
         try:
             new_cfg = load_config()
-        except ConfigError:
-            return  # 文件可能正写到一半或语法写错：保持现状，下个周期再试
+        except ConfigError as e:
+            # 文件可能正写到一半或语法写错：保持现状，下个周期再试；同一个坏文件只提示一次
+            if sig != self._bad_sig:
+                self._bad_sig = sig
+                self._notify(f"config.yaml 有误，未自动刷新：{str(e)[:90]}")
+            return
+        self._bad_sig = None
         self.cfg = new_cfg
         self._load_error = None
         self._cfg_sig = self._config_sig()
@@ -423,6 +437,7 @@ class FloatingWindow(FloatingBase):
         if self.sub is not None:
             self.sub.refresh()
         self._save_state()
+        self._notify("配置已自动刷新")
 
     def _after_change(self) -> None:
         """界面里改动了板块 / 条目：写回 config.yaml，同时刷新主窗口和副窗口。"""
