@@ -12,6 +12,7 @@ import ctypes
 import json
 import os
 import sys
+import time
 
 from PyQt6.QtCore import QEvent, QPoint, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QGuiApplication, QPainter, QPen
@@ -412,6 +413,7 @@ class FloatingWindow(FloatingBase):
 
     def _check_config_changed(self) -> None:
         """自动刷新：config.yaml 被外部改动后约 1 秒自动重载，拖动 / 菜单 / 对话框打开时推迟。"""
+        self._housekeep()  # 顺带清掉可能残留的空壳控件
         sig = self._config_sig()
         if sig is None or sig == self._cfg_sig:
             return
@@ -551,6 +553,43 @@ class FloatingWindow(FloatingBase):
                 w.setParent(None)
                 w.deleteLater()
 
+    @staticmethod
+    def _sweep_stray(container: QWidget, layout) -> int:
+        """清扫残留：内容区里不属于当前布局的直接子控件（空壳板块）一律隐藏移除，并记一笔 ghost.log 便于追查。"""
+        try:
+            in_layout = set()
+            for i in range(layout.count()):
+                it = layout.itemAt(i)
+                w = it.widget() if it is not None else None
+                if w is not None:
+                    in_layout.add(w)
+            stray = [w for w in container.children() if isinstance(w, QWidget) and w not in in_layout]
+            for w in stray:
+                try:
+                    cfg = getattr(w, "cfg", None)
+                    name = str(cfg.get("name", "")) if isinstance(cfg, dict) else ""
+                    with open(config_path().parent / "ghost.log", "a", encoding="utf-8") as fh:
+                        fh.write(
+                            "%s stray=%s obj=%s name=%s geom=%s hidden=%s\n"
+                            % (time.strftime("%H:%M:%S"), type(w).__name__, w.objectName(), name,
+                               w.geometry().getRect(), w.isHidden())
+                        )
+                except Exception:
+                    pass
+                w.hide()
+                w.setParent(None)
+                w.deleteLater()
+            return len(stray)
+        except Exception:
+            return 0
+
+    def _housekeep(self) -> int:
+        """每秒巡检：清掉主/副窗口内容区里的残留空壳控件。"""
+        n = self._sweep_stray(self.content, self.content_layout)
+        if self.sub is not None:
+            n += self._sweep_stray(self.sub.content, self.sub.content_layout)
+        return n
+
     def _populate(self) -> None:
         self._clear_layout(self.content_layout)
         clear_selection()
@@ -570,6 +609,7 @@ class FloatingWindow(FloatingBase):
             lbl.setFixedSize(260, 56)
             lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
             self.content_layout.addWidget(lbl)
+        self._sweep_stray(self.content, self.content_layout)
 
     def _make_panel(self, cfg: dict, address: list, depth: int, q: str | None, root: str = "main", container=None) -> Panel | None:
         if container is None:
@@ -1263,12 +1303,14 @@ class SecondaryWindow(FloatingBase):
             lbl.setFixedSize(200, 56)
             self.content_layout.addWidget(lbl, 0, Qt.AlignmentFlag.AlignLeft)
             self.content_layout.addStretch(1)
+            self.main._sweep_stray(self.content, self.content_layout)
             return
         for i, p in enumerate(panels):
             w = self.main._make_panel(p, [i], 1, None, root="secondary", container=self.content)
             if w is not None:
                 self.content_layout.addWidget(w, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         self.content_layout.addStretch(1)
+        self.main._sweep_stray(self.content, self.content_layout)
 
     def refresh(self) -> None:
         self._apply_cfg()
